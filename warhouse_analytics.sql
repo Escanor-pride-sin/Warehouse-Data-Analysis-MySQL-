@@ -1,0 +1,196 @@
+use warehouse;
+
+-- Dimensions Exploration
+
+-- Retrieve a list of unique countries from which customers originate
+SELECT DISTINCT country 
+FROM gold_dim_customers
+ORDER BY country;
+
+-- Retrieve a list of unique categories, subcategories, and products
+SELECT DISTINCT category, subcategory, product_name 
+FROM gold_dim_products
+ORDER BY category, subcategory, product_name;
+
+-- Date Range Exploration 
+
+-- Determining the first and last order date and the total duration in months
+SELECT MIN(order_date) AS first_order_date, MAX(order_date) AS last_order_date,
+TIMESTAMPDIFF(MONTH, MIN(order_date), MAX(order_date)) AS order_range_months
+FROM gold_fact_sales;
+
+
+-- Finding the youngest and oldest customer based on birthdate
+SELECT MIN(birthdate) AS oldest_birthdate, TIMESTAMPDIFF(YEAR, MIN(birthdate), CURDATE()) AS oldest_age,
+MAX(birthdate) AS youngest_birthdate, TIMESTAMPDIFF(YEAR, MAX(birthdate), CURDATE()) AS youngest_age
+FROM gold_dim_customers WHERE birthdate IS NOT NULL;
+
+-- Measures Exploration (Key Metrics)
+
+-- Finding the Total Sales
+SELECT SUM(sales_amount) AS total_sales FROM gold_fact_sales;
+
+-- Finding how many items are sold
+SELECT SUM(quantity) AS total_quantity FROM gold_fact_sales;
+
+-- Finding the average selling price
+SELECT AVG(price) AS avg_price FROM gold_fact_sales;
+
+-- Finding the Total number of Orders
+SELECT COUNT(order_number) AS total_orders FROM gold_fact_sales;
+SELECT COUNT(DISTINCT order_number) AS total_orders FROM gold_fact_sales;
+
+-- Finding the total number of products
+SELECT COUNT(product_name) AS total_products FROM gold_dim_products;
+
+-- Finding the total number of customers
+SELECT COUNT(customer_key) AS total_customers FROM gold_dim_customers;
+
+-- Finding the total number of customers that has placed an order
+SELECT COUNT(DISTINCT customer_key) AS total_customers FROM gold_fact_sales;
+
+-- Generating a Report that shows all key metrics of the business
+SELECT 'Total Sales' AS measure_name, SUM(sales_amount) AS measure_value FROM gold_fact_sales
+UNION ALL
+SELECT 'Total Quantity', SUM(quantity) FROM gold_fact_sales
+UNION ALL
+SELECT 'Average Price', AVG(price) FROM gold_fact_sales
+UNION ALL
+SELECT 'Total Orders', COUNT(DISTINCT order_number) FROM gold_fact_sales
+UNION ALL
+SELECT 'Total Products', COUNT(DISTINCT product_name) FROM gold_dim_products
+UNION ALL
+SELECT 'Total Customers', COUNT(customer_key) FROM gold_dim_customers;
+
+-- Magnitude Analysis
+
+-- Finding total customers by countries
+SELECT country, COUNT(customer_key) AS total_customers
+FROM gold_dim_customers
+GROUP BY country
+ORDER BY total_customers DESC;
+
+-- Finding total customers by gender
+SELECT gender, COUNT(customer_key) AS total_customers
+FROM gold_dim_customers
+GROUP BY gender
+ORDER BY total_customers DESC;
+
+-- Finding total products by category
+SELECT category, COUNT(product_key) AS total_products
+FROM gold_dim_products
+GROUP BY category
+ORDER BY total_products DESC;
+
+-- What is the average costs in each category?
+SELECT category, AVG(cost) AS avg_cost
+FROM gold_dim_products
+GROUP BY category
+ORDER BY avg_cost DESC;
+
+-- What is the total revenue generated for each category?
+SELECT p.category, SUM(f.sales_amount) AS total_revenue
+FROM gold_fact_sales f
+LEFT JOIN gold_dim_products p ON p.product_key = f.product_key
+GROUP BY p.category
+ORDER BY total_revenue DESC;
+
+-- Ranking Analysis
+
+-- Which 5 products Generating the Highest Revenue?
+-- Simple Ranking
+SELECT p.product_name, SUM(f.sales_amount) AS total_revenue
+FROM gold_fact_sales f
+LEFT JOIN gold_dim_products p ON p.product_key = f.product_key
+GROUP BY p.product_name
+ORDER BY total_revenue DESC
+LIMIT 5;
+
+
+-- Complex but Flexibly Ranking Using Window Functions
+SELECT *
+FROM (
+SELECT p.product_name, SUM(f.sales_amount) AS total_revenue,
+RANK() OVER (ORDER BY SUM(f.sales_amount) DESC) AS rank_products
+FROM gold_fact_sales f LEFT JOIN gold_dim_products p
+ON p.product_key = f.product_key
+GROUP BY p.product_name ) AS ranked_products
+WHERE rank_products <= 5;
+
+-- What are the 5 worst-performing products in terms of sales?
+SELECT p.product_name, SUM(f.sales_amount) AS total_revenue
+FROM gold_fact_sales f
+LEFT JOIN gold_dim_products p ON p.product_key = f.product_key
+GROUP BY p.product_name
+ORDER BY total_revenue LIMIT 5;
+
+-- Finding the top 10 customers who have generated the highest revenue
+SELECT c.customer_key, c.first_name, c.last_name, SUM(f.sales_amount) AS total_revenue
+FROM gold_fact_sales f
+LEFT JOIN gold_dim_customers c ON c.customer_key = f.customer_key
+GROUP BY c.customer_key, c.first_name, c.last_name
+ORDER BY total_revenue DESC LIMIT 10;
+
+-- The 3 customers with the fewest orders placed
+SELECT c.customer_key, c.first_name, c.last_name, COUNT(DISTINCT order_number) AS total_orders
+FROM gold_fact_sales f
+LEFT JOIN gold_dim_customers c ON c.customer_key = f.customer_key
+GROUP BY c.customer_key, c.first_name, c.last_name
+ORDER BY total_orders LIMIT 3;
+
+
+-- What is the total revenue generated by each customer?
+SELECT c.customer_key, c.first_name, c.last_name, SUM(f.sales_amount) AS total_revenue
+FROM gold_fact_sales f
+LEFT JOIN gold_dim_customers c ON c.customer_key = f.customer_key
+GROUP BY c.customer_key, c.first_name, c.last_name
+ORDER BY total_revenue DESC;
+
+-- What is the distribution of sold items across countries?
+SELECT c.country, SUM(f.quantity) AS total_sold_items
+FROM gold_fact_sales f
+LEFT JOIN gold_dim_customers c ON c.customer_key = f.customer_key
+GROUP BY c.country
+ORDER BY total_sold_items DESC;
+
+-- Change Over Time Analysis
+
+-- Analyse sales performance over time
+-- Quick Date Functions
+SELECT YEAR(order_date) AS order_year, MONTH(order_date) AS order_month, SUM(sales_amount) AS total_sales,
+COUNT(DISTINCT customer_key) AS total_customers, SUM(quantity) AS total_quantity
+FROM gold_fact_sales
+WHERE order_date IS NOT NULL
+GROUP BY YEAR(order_date), MONTH(order_date)
+ORDER BY YEAR(order_date), MONTH(order_date);
+
+-- DATE_FORMAT()
+SELECT DATE_FORMAT(order_date, '%Y-%m-01') AS order_month, SUM(sales_amount) AS total_sales,
+COUNT(DISTINCT customer_key) AS total_customers, SUM(quantity) AS total_quantity
+FROM gold_fact_sales
+WHERE order_date IS NOT NULL
+GROUP BY order_month
+ORDER BY order_month;
+
+
+-- FORMAT()
+SELECT FORMAT(order_date, 'yyyy-MMM') AS order_date, SUM(sales_amount) AS total_sales,
+COUNT(DISTINCT customer_key) AS total_customers, SUM(quantity) AS total_quantity
+FROM gold_fact_sales
+WHERE order_date IS NOT NULL
+GROUP BY FORMAT(order_date, 'yyyy-MMM')
+ORDER BY FORMAT(order_date, 'yyyy-MMM');
+
+-- Cumulative Analysis
+
+-- Calculating the total sales per month and the running total of sales over time 
+SELECT order_year AS order_date, total_sales, SUM(total_sales) OVER (ORDER BY order_year) AS running_total_sales,
+AVG(avg_price) OVER (ORDER BY order_year) AS moving_average_price
+FROM (SELECT DATE_FORMAT(order_date, '%Y') AS order_year, SUM(sales_amount) AS total_sales, 
+AVG(price) AS avg_price FROM gold_fact_sales WHERE order_date IS NOT NULL GROUP BY order_year
+) AS yearly_sales;
+
+
+
+
+
